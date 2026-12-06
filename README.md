@@ -28,7 +28,6 @@ kestrel> The code word is PERIDOT-42.
 | **Reliability engineering** | Exponential backoff with jitter, `Retry-After`, no retry after tokens were streamed, tool timeouts that kill the whole process group | `llm/client.py` |
 | **Observability** | Every model call, tool call and recovery action is an event; `kestrel trace` prints a timeline with token totals and optional cost estimate | `tracing.py` |
 | **Web interface** | Local chat UI with streaming, collapsible tool-call cards, in-page approve/deny for risky actions, session list, trace view, memory editor and search, tool/skill/MCP overview, sub-agent jobs; token-protected | `web/` |
-| **Telegram channel** | Talk to the same agent from a Telegram private chat: long polling over httpx, deny-by-default allow-list, one session per chat shared with the web UI, Allow/Deny buttons for risky tools, persisted offsets, token redaction | `channels/telegram.py` |
 | **Evaluation** | Declarative eval suites (`contains`, `tool_called`, `max_steps`, `file_contains`, ...), isolated workspace per case, pass-rate / steps / tokens / latency report | `evals.py` |
 
 ## Quick start
@@ -130,7 +129,6 @@ python examples/offline_demo.py
 
 | Command | Purpose |
 |---|---|
-| `kestrel telegram` | Run only the Telegram channel |
 | `kestrel web [--port 8765] [--approval ...] [--mcp FILE]` | Local web interface (see below) |
 | `kestrel chat [--session ID] [--approval ask\|auto\|readonly] [--mcp FILE]` | Interactive chat with streaming. `/new`, `/trace`, `/help`, `/exit` |
 | `kestrel run "prompt"` | One-shot run; exit code 1 if the run did not complete |
@@ -163,31 +161,6 @@ URL; the `Host` header must match a local name (DNS-rebinding defence); cross-or
 Content-Security-Policy forbids inline scripts. It binds to `127.0.0.1` by default. Binding elsewhere
 (`--host 0.0.0.0 --allow-host my-machine`) exposes shell access to anyone holding the token, so put it behind TLS
 and a trusted network first.
-
-### Telegram
-
-```bash
-# 1. Create a bot with @BotFather and copy its token.
-# 2. In .env (the allow-list is mandatory):
-KESTREL_TELEGRAM_TOKEN=123456:ABC...
-KESTREL_TELEGRAM_ALLOWED=your_username,123456789     # usernames (no @) and/or numeric user ids
-# 3. Start the web UI; the Telegram channel starts with it
-kestrel web
-```
-
-`kestrel telegram` runs the channel on its own (no web UI). `kestrel info` shows whether it is configured.
-
-* **One agent, two front ends.** A Telegram chat is a session named `tg:<chat_id>` in the same database, so it appears
-  (with a TG badge) in the web UI and can be inspected in Trace. Long-term and episodic memory are shared with every other
-  session. `/new` starts a fresh conversation, `/stop` cancels the running turn, `/help` lists commands.
-* **Deny by default.** Only listed users are answered, only in private chats; everyone else is ignored (and logged, so you
-  can see their id). With an empty allow-list the channel refuses to start, because the agent can run commands.
-* **Approvals in the chat.** In `ask` mode a risky tool sends an Allow / Deny button message to the chat that triggered it
-  and waits (2 minutes, then denies). Only an allowed user in that same chat can answer.
-* Replies are plain text, split to fit Telegram's size limit. Updates are acknowledged before they are handled, so a restart
-  never replays old messages. The bot token is redacted from logs and error messages.
-* Use a bot that nothing else is polling; Telegram allows one poller per bot and reports a conflict otherwise.
-* A message typed in the web UI into a Telegram session is answered in the web UI only; it is not forwarded to Telegram.
 
 ### Using MCP servers
 
@@ -333,8 +306,6 @@ compaction against a live model have not been exercised at length.
   `ask` mode (default) unless you trust the model and the prompt source.
 - Token counting is a character-based estimate (`chars / 3`), deliberately conservative.
 - Episodic search scans all stored vectors in memory; fine up to tens of thousands of exchanges, not millions.
-- Telegram: text only, private chats only, long polling (no webhook), plain-text replies; the bot cannot be shared between two
-  running programs.
 - Single process, single SQLite file. Per-session runs are serialised; there is no multi-user auth.
 - MCP support is stdio only.
 - In the web UI each chat runs one turn at a time (a second message gets HTTP 409); approvals expire after 2 minutes;
@@ -362,7 +333,6 @@ src/kestrel/
   llm/            chat client, embeddings, scripted model
   memory/         episodic search, BM25, long-term file
   tools/          registry, guardrails, built-in tools
-  channels/       Telegram channel
   web/            HTTP API, run/approval manager, static single-page UI
 skills/           bundled example skill
 evals/            example eval suite
