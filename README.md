@@ -232,6 +232,37 @@ Instructions the model follows once it loads the skill. Relative resources resol
 7. **Delegation is constrained.** Children get a restricted tool profile, a smaller step budget, cannot
    spawn more agents, and cannot write to episodic memory.
 
+## Design rationale and paths not taken
+
+Each row is a decision where a different design was a realistic option. The reasons below are the reasons I chose, not
+measurements: I did not build and benchmark the alternatives, and where that matters it is said so.
+
+| Decision | What I chose | Path not taken | Why |
+|---|---|---|---|
+| **Agent framework** | A hand-written loop over plain `httpx` | LangChain / an agent framework / the vendor SDK | The loop, retries, streaming and tool validation are the parts I wanted to understand and test directly. A framework would have hidden them behind abstractions, and any OpenAI-compatible endpoint works without an SDK. The cost is that I had to write retry and streaming handling myself |
+| **How the model calls tools** | Native function calling with a JSON Schema per tool | Asking the model to write `Action: ...` text and parsing it with regular expressions | Providers return structured, already-split tool calls, which removes a whole class of parsing bugs. The same pydantic model produces the schema and the validator, so the two cannot drift apart. The cost: models without function-calling support cannot be used |
+| **Crash recovery** | Commit the assistant message before running tools; on restart, re-run idempotent tools and mark the others "outcome unknown" | Re-run every unanswered call, or throw the whole turn away | Re-running a non-idempotent call (sending something, appending to a file) can repeat a side effect; discarding loses real progress. Telling the model the outcome is unknown lets it check state first. The cost: an extra model call after a crash |
+| **State storage** | One append-only SQLite log; everything else is recomputed from it | In-memory run state, or several stores | A single log is easy to inspect and makes recovery a function of data rather than of process memory. The cost: single process, no multi-user support |
+| **Context compaction** | Add a `summary` row that hides old rows from the prompt; never edit or delete the log | Overwriting old messages with a summary, or truncating the oldest ones | The original conversation stays queryable and compaction can be redone with a better summary. Compaction also never splits a tool call from its result, because providers reject that. The cost: the log grows |
+| **Token counting** | A deliberately conservative `characters / 3` estimate | A real tokenizer | A tokenizer is model-specific and one more dependency, and the endpoint is configurable. Over-estimating only compacts slightly early. The cost: compaction timing is approximate |
+| **Retrieval** | Dense embeddings and BM25 fused with Reciprocal Rank Fusion | Dense only, or keyword only | Embeddings blur exact identifiers such as names and ticket numbers; BM25 misses paraphrases. RRF combines ranks, so the two score scales never need calibrating. I did not run a retrieval benchmark; the choice rests on these known weaknesses and on spot checks |
+| **Long-term memory** | A small Markdown file with a character quota, injected whole | A vector store for facts, or recalling facts only on demand | A short curated file is readable and editable by the user, and the model sees every fact on every turn. A quota forces curation. The cost: it does not scale to large amounts of knowledge, which is what episodic search is for |
+| **Memory updates** | `remember(..., replaces=...)` and a `forget` that refuses ambiguous matches | Appending new facts and letting the model sort it out later | An early version lost data on updates and duplicated facts, so replacement is explicit and ambiguity is an error instead of a guess |
+| **Multi-agent design** | Parent-to-child delegation only: restricted tool profiles, a smaller step budget, at most 3 active, children cannot spawn agents | Peer agents that message each other, or an orchestrator that decomposes every task | Delegation keeps one place that owns the state and the conversation, and bounds cost and recursion. Peer-to-peer coordination needs shared-state and ordering rules that I could not make safe in this scope. The cost: no agents negotiating with each other |
+| **Safety model** | Risk tiers with approval, a workspace path sandbox that resolves symlinks, and a shell deny-list | Claiming the deny-list is a sandbox, or running commands in a container | A deny-list is easy to bypass, so it is documented as a seat belt, and the approval prompt is the real control. Container isolation would be stronger but requires Docker, which conflicts with the goal of installing with `pip` alone on macOS, Linux and Windows |
+| **Approval default** | `ask`: risky tools wait for a human; with nobody attached, they are denied | Defaulting to auto-run | The agent can run commands and write files; failing closed is the safe direction |
+| **MCP** | stdio servers only, tools named `server__tool`, output labelled untrusted | HTTP/SSE transports, auto-trusting server output | stdio covers the common local servers with the least moving parts. Tool output from outside is treated as untrusted data, never as instructions. The cost: remote servers are unsupported |
+| **Web interface** | Starlette, server-sent events and plain JavaScript, with an access token and Host/Origin checks | WebSockets, a frontend framework and build step, or no authentication on localhost | Streaming tokens only needs one direction, and plain files mean there is nothing to build. Because the server can run commands, a localhost page without a token could be driven by any website the user visits |
+| **Embedding fallback** | An offline hashing embedder when no embedding key is available | Failing to start, or silently sending the chat key to another provider | The agent still works without an embedding service, with lower retrieval quality. If the chat endpoint is not OpenAI, the chat key is never sent to the embedding endpoint |
+| **Evaluation** | A small declarative suite checked by code (contains, tool called, file contents, step count) | Judging answers with another model | Programmatic checks are repeatable and cost no extra model calls. The cost: only tasks with a checkable outcome can be tested, and with 7 cases the results show the basics work, not reliability |
+
+### What I would do next
+
+- Per-tool risk levels for MCP servers (today it is one level per server).
+- Document retrieval (RAG over files), which this project does not do: retrieval here covers past conversations only.
+- Longer live-model runs of compaction and recovery. Both are covered by offline tests, but only lightly exercised against a real model.
+- A larger evaluation suite, so that comparing models means something.
+
 ## Configuration
 
 All settings come from environment variables (or `.env`). The most useful ones:
