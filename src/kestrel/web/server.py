@@ -102,7 +102,7 @@ def create_web_app(app: App, approvals: Approvals, token: str, *, allowed_hosts:
         return JSONResponse({
             "model": app.llm.model,
             "base_url": getattr(s, "base_url", ""),
-            "embeddings": s.embed_model if s.embed_api_key else "offline hashing fallback",
+            "embeddings": s.embed_model if s.embedding_key else "offline hashing fallback",
             "approval": app.policy.mode,
             "workspace": str(s.workspace),
             "mcp": app.mcp_report,

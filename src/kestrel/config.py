@@ -24,7 +24,7 @@ def load_dotenv(path: Path) -> None:
 
 
 def _env(name: str, default: str = "") -> str:
-    return os.environ.get(name, default)
+    return os.environ.get(name) or default  # an empty value means "use the default"
 
 
 def _env_int(name: str, default: int) -> int:
@@ -45,13 +45,14 @@ class Settings:
     workspace: Path | None = None
 
     # Chat model (any OpenAI-compatible endpoint).
-    base_url: str = "https://api.deepseek.com"
+    base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
-    model: str = "deepseek-chat"
+    model: str = "gpt-4.1-mini"
     # Some newer OpenAI models reject "max_tokens" and want "max_completion_tokens".
     max_tokens_param: str = "max_tokens"
 
-    # Embeddings (any OpenAI-compatible /embeddings endpoint). Empty key => offline hashing embedder.
+    # Embeddings (any OpenAI-compatible /embeddings endpoint). With no embedding key of its own, the chat key is
+    # reused when both point at the same endpoint (the default); otherwise the offline hashing embedder is used.
     embed_base_url: str = "https://api.openai.com/v1"
     embed_api_key: str = ""
     embed_model: str = "text-embedding-3-small"
@@ -64,7 +65,7 @@ class Settings:
     llm_timeout: float = 120.0
 
     # Context management.
-    context_window: int = 64000
+    context_window: int = 128000
     compact_ratio: float = 0.70
     keep_tail_ratio: float = 0.25
     chars_per_token: float = 3.0
@@ -102,6 +103,14 @@ class Settings:
         self.workspace = Path(self.workspace).expanduser()
 
     @property
+    def embedding_key(self) -> str:
+        """The key used for embeddings: an explicit one, else the chat key if it talks to the same endpoint."""
+        if self.embed_api_key:
+            return self.embed_api_key
+        same_endpoint = self.embed_base_url.rstrip("/") == self.base_url.rstrip("/")
+        return self.api_key if same_endpoint else ""
+
+    @property
     def db_path(self) -> Path:
         return self.home / "state.db"
 
@@ -135,15 +144,15 @@ class Settings:
         return cls(
             home=home,
             workspace=Path(workspace) if workspace else None,
-            base_url=_env("KESTREL_BASE_URL", "https://api.deepseek.com"),
+            base_url=_env("KESTREL_BASE_URL", "https://api.openai.com/v1"),
             api_key=_env("KESTREL_API_KEY"),
-            model=_env("KESTREL_MODEL", "deepseek-chat"),
+            model=_env("KESTREL_MODEL", "gpt-4.1-mini"),
             max_tokens_param=_env("KESTREL_MAX_TOKENS_PARAM", "max_tokens"),
             embed_base_url=_env("KESTREL_EMBED_BASE_URL", "https://api.openai.com/v1"),
             embed_api_key=_env("KESTREL_EMBED_API_KEY"),
             embed_model=_env("KESTREL_EMBED_MODEL", "text-embedding-3-small"),
             max_steps=_env_int("KESTREL_MAX_STEPS", 40),
-            context_window=_env_int("KESTREL_CONTEXT_WINDOW", 64000),
+            context_window=_env_int("KESTREL_CONTEXT_WINDOW", 128000),
             approval=approval,  # type: ignore[arg-type]
             price_in_per_mtok=_env_float("KESTREL_PRICE_IN_PER_MTOK", 0.0),
             price_out_per_mtok=_env_float("KESTREL_PRICE_OUT_PER_MTOK", 0.0),

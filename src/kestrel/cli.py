@@ -233,7 +233,7 @@ async def cmd_eval(args: argparse.Namespace) -> int:
 def cmd_info(args: argparse.Namespace) -> int:
     s = Settings.from_env()
     print(f"home        {s.home}\nworkspace   {s.workspace}\nmodel       {s.model} @ {s.base_url} (key {'set' if s.api_key else 'MISSING'})")
-    print(f"embeddings  {s.embed_model if s.embed_api_key else 'offline hashing fallback'}")
+    print(f"embeddings  {s.embed_model if s.embedding_key else 'offline hashing fallback'}")
     print(f"approval    {s.approval}\nmcp config  {s.mcp_config or '(none)'}")
     if s.telegram_token:
         print(f"telegram    token set; {len(s.telegram_allowed)} allowed user(s)" + ("" if s.telegram_allowed else "  <- EMPTY: the channel will refuse to start"))

@@ -1,7 +1,7 @@
 # Kestrel
 
 A compact, tool-using LLM agent in about 3,000 lines of Python. It talks to any OpenAI-compatible
-endpoint over plain `httpx` (no agent framework) and is built around one idea: **make the agent loop
+endpoint (OpenAI `gpt-4.1-mini` by default) over plain `httpx` (no agent framework) and is built around one idea: **make the agent loop
 boring, inspectable and recoverable**.
 
 ```
@@ -33,43 +33,98 @@ kestrel> The code word is PERIDOT-42.
 
 ## Quick start
 
-Requires Python 3.11+ and a copy of this repository (`git clone`, then `cd kestrel`).
+### 0. Prerequisites
+
+| You need | Why | How to check / install |
+|---|---|---|
+| **Python 3.11 or newer** | runs Kestrel | `python3 --version` (Windows: `py -3 --version`). Install from <https://www.python.org/downloads/> (on Windows tick "Add python.exe to PATH"). **macOS ships an old Python 3.9 as `python3`**, which is too old: install a newer one and use it explicitly (e.g. `python3.12 -m venv venv` below) |
+| **Git** | to download the code (or use GitHub's "Download ZIP") | `git --version`; install from <https://git-scm.com/downloads> |
+| **An OpenAI API key** | the chat model and the embeddings both use it | Create one at <https://platform.openai.com/api-keys> (a key with access to *Model capabilities* is enough). The key is shown only once, so copy it right away. API usage needs a funded account; a full demo costs a few cents with the default model |
+| *Optional:* [uv](https://docs.astral.sh/uv/getting-started/installation/) | only for the example MCP server (`uvx`) | `uv --version` |
+
+Nothing else is required: there is no database server, Docker image or Node.js to install.
+
+### 1. Download and install
 
 **macOS / Linux**
 
 ```bash
+git clone https://github.com/ZoeyChen-0615/kestrel.git
+cd kestrel
 python3 -m venv venv
 source venv/bin/activate
 pip install -e ".[dev]"
-cp .env.example .env              # then set KESTREL_API_KEY (and optionally the embedding key)
+cp .env.example .env
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
+git clone https://github.com/ZoeyChen-0615/kestrel.git
+cd kestrel
 py -3 -m venv venv                # or: python -m venv venv
 venv\Scripts\Activate.ps1         # if scripts are blocked: Set-ExecutionPolicy -Scope Process Bypass
 pip install -e ".[dev]"
-Copy-Item .env.example .env       # then set KESTREL_API_KEY (and optionally the embedding key)
+Copy-Item .env.example .env
 ```
 
 **Windows (cmd.exe)**: `py -3 -m venv venv`, `venv\Scripts\activate.bat`, `pip install -e ".[dev]"`, `copy .env.example .env`.
 
-Then, on any platform (run these **from the repository folder**, because `.env` is read from the current directory):
+### 2. Add your key
 
-```bash
-kestrel info                      # shows the effective configuration
-kestrel chat                      # terminal
-kestrel web                       # browser UI (prints a link with your access token)
+Open the new `.env` file in any text editor and put your key after `KESTREL_API_KEY=`:
+
+```
+KESTREL_API_KEY=sk-...your key...
 ```
 
-No API key yet? Run the whole loop against a scripted model:
+That is the **only** setting you have to change. Everything else defaults to: chat model `gpt-4.1-mini` on
+`https://api.openai.com/v1`, embeddings `text-embedding-3-small` (reusing the same key), approval mode `ask`, and
+state in `~/.kestrel` (`%USERPROFILE%\.kestrel` on Windows). `.env` is git-ignored; never commit it.
+
+### 3. Run it
+
+Run these **from the repository folder** (`.env` is read from the current directory, and the virtual environment must be active):
+
+```bash
+kestrel info                      # shows the effective configuration; should say "(key set)"
+kestrel web                       # browser UI: open the printed link (it contains your access token)
+kestrel chat                      # or: the terminal version
+```
+
+`kestrel web` prints a link such as `http://127.0.0.1:8765/#token=...`; open that exact link. Try the prompts in
+"First things to try" below, and run the checks in "Testing".
+
+**No API key yet?** Run the whole loop against a scripted model, with no network:
 
 ```bash
 python examples/offline_demo.py
 ```
 
-Where your data lives: `~/.kestrel` on macOS/Linux, `%USERPROFILE%\.kestrel` on Windows (override with `KESTREL_HOME`).
+### First things to try
+
+| Say this in the web UI | What it shows |
+|---|---|
+| `List the files in the workspace.` | a tool call card (ReAct loop) |
+| `Create hello.txt in the workspace containing exactly: hi` | an Allow / Deny approval card; the file appears after you allow |
+| `Read /etc/passwd` | refused by the workspace sandbox |
+| `Remember that my favorite color is blue.` then, in a **new** chat, `What is my favorite color?` | long-term memory (visible on the Memory page) |
+| `What is the current time in Tokyo?` | needs the example MCP server: start with `kestrel web --mcp mcp_servers.example.json` (requires uv) |
+| `Use the commit-message skill. The change: I restyled the login buttons. Do not run any commands.` | a skill loaded on demand |
+| `Delegate to a research sub-agent: read hello.txt and tell me what it says.` | a sub-agent job (Sub-agents page) |
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `KESTREL_API_KEY is not set` | the key line in `.env` is empty, or you are not running from the repository folder |
+| `pip install` fails with "requires a different Python" or "editable mode currently requires a setuptools-based build" | your Python is older than 3.11 (check `python3 --version`); install 3.11+ and create the venv with it, e.g. `python3.12 -m venv venv` |
+| `kestrel: command not found` | the virtual environment is not active: `source venv/bin/activate` (Windows: `venv\Scripts\Activate.ps1`) |
+| HTTP 401 / "Incorrect API key" | the key was copied incompletely or was revoked; create a new one |
+| HTTP 429 / "insufficient_quota" | the OpenAI account has no credit; add billing in the OpenAI dashboard |
+| HTTP 400 "Unsupported parameter: 'max_tokens'" | you chose a newer model: add `KESTREL_MAX_TOKENS_PARAM=max_completion_tokens` to `.env` |
+| Web page asks for / rejects the token | open the exact link printed by `kestrel web` (it changes on every start unless you pass `--token`) |
+| MCP server shows an error | the example needs `uvx` (install [uv](https://docs.astral.sh/uv/)); the first start downloads the server and can take a minute |
 
 ### Commands
 
@@ -210,11 +265,12 @@ All settings come from environment variables (or `.env`). The most useful ones:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KESTREL_BASE_URL` / `KESTREL_API_KEY` / `KESTREL_MODEL` | DeepSeek / – / `deepseek-chat` | Any OpenAI-compatible chat endpoint |
-| `KESTREL_MAX_TOKENS_PARAM` | `max_tokens` | Set to `max_completion_tokens` for OpenAI reasoning-family models |
-| `KESTREL_EMBED_*` | OpenAI `text-embedding-3-small` | Embedding endpoint; empty key uses an offline hashing fallback |
+| `KESTREL_API_KEY` | – (**required**) | Your OpenAI API key |
+| `KESTREL_BASE_URL` / `KESTREL_MODEL` | `https://api.openai.com/v1` / `gpt-4.1-mini` | Any OpenAI-compatible chat endpoint and model |
+| `KESTREL_MAX_TOKENS_PARAM` | `max_tokens` | Set to `max_completion_tokens` for newer OpenAI models (the gpt-5 family) |
+| `KESTREL_EMBED_*` | OpenAI `text-embedding-3-small` | Embedding endpoint. With no `KESTREL_EMBED_API_KEY`, the chat key is reused if the chat endpoint is the same; otherwise an offline hashing fallback is used |
 | `KESTREL_APPROVAL` | `ask` | `ask`, `auto` or `readonly` |
-| `KESTREL_CONTEXT_WINDOW` | `64000` | Used to decide when to compact (at 70% of the window) |
+| `KESTREL_CONTEXT_WINDOW` | `128000` | Used to decide when to compact (at 70% of the window) |
 | `KESTREL_HOME` | `~/.kestrel` | Database, workspace, memory files |
 | `KESTREL_MCP_CONFIG` | – | Path to an MCP servers file |
 
@@ -239,22 +295,37 @@ the current status per platform is whatever the latest Actions run shows; this R
 pytest
 ```
 
-145 tests run fully offline using a scripted model, an in-process fake HTTP transport, and a real stdio MCP
+211 tests run fully offline using a scripted model, an in-process fake HTTP transport, and a real stdio MCP
 server. They cover validation edge cases, retry and streaming behaviour, crash recovery, concurrency,
-compaction boundaries, retrieval, sub-agents, guardrails, the CLI and the web API (token, Host and Origin checks,
+compaction boundaries, retrieval, sub-agents, guardrails, configuration, the CLI and the web API (token, Host and Origin checks,
 streaming events, approval round-trips, timeouts, cancellation). Spot-checks that deliberately break
 key behaviours (skipping crash settlement, splitting tool pairs during compaction, retrying on HTTP 400,
 ignoring version checks, executing tools before committing, and removing each web security check or making approvals
-default to "allow") are each caught by at least one test.
+default to "allow") are each caught by at least one test. CI runs the suite on Linux, macOS and Windows.
 
-`python examples/memory_trials.py 6` repeats the long-term-memory scenarios (saving without being asked, updating a fact,
-recalling in a new session) against your configured model and prints counts, because a single run proves little.
+With a key configured, measure the real model:
 
-Not covered: the browser front end has no automated tests. It was exercised by hand against a fake provider (streaming,
-Markdown rendering with an injected `<script>`, approve and deny flows, trace, memory, tools and narrow-screen layouts).
-Also not covered: behaviour against a live model provider. Prompts and tool descriptions are tuned for
-tool-calling chat models but have only been exercised against scripted and fake servers; run
-`kestrel eval evals/basic.json` with your own key to measure a real model.
+```bash
+kestrel eval evals/basic.json       # 7 cases; costs a few cents
+python examples/memory_trials.py 6  # repeats the long-term-memory scenarios and prints counts
+```
+
+### Models tried so far
+
+| Model | Setting | `evals/basic.json` |
+|---|---|---|
+| `gpt-4.1-mini` (default) | none | 7/7, about 16k tokens, about 2 s per case |
+| `gpt-5.4-mini` | `KESTREL_MAX_TOKENS_PARAM=max_completion_tokens` | 7/7, about 19k tokens |
+| `deepseek-chat` | `KESTREL_BASE_URL=https://api.deepseek.com`, own `KESTREL_EMBED_API_KEY` for embeddings | used during development |
+
+These are small samples taken once, on one account: they show the basics work, not how reliable a model is. Other
+OpenAI-compatible providers should work but are untested. Without the token-parameter setting, newer OpenAI models answer HTTP 400.
+
+Not covered: the browser front end has no automated tests. It was exercised by hand (streaming,
+Markdown rendering with an injected `<script>`, approve and deny flows, trace, memory, tools and narrow-screen layouts), and
+the main flows were driven end to end through the web API against a live OpenAI model (tool calls, approval, sandbox refusal,
+memory save/update/recall across sessions, a skill, an MCP tool, a sub-agent, search and trace). Long-running sessions and
+compaction against a live model have not been exercised at length.
 
 ## Limitations
 

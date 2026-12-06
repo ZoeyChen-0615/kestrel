@@ -78,8 +78,8 @@ class App:
                 max_retries=settings.llm_max_retries, max_tokens_param=settings.max_tokens_param,
             )
         if embedder is None:
-            embedder = (OpenAICompatEmbedder(settings.embed_base_url, settings.embed_api_key, settings.embed_model)
-                        if settings.embed_api_key else HashingEmbedder())
+            embedder = (OpenAICompatEmbedder(settings.embed_base_url, settings.embedding_key, settings.embed_model)
+                        if settings.embedding_key else HashingEmbedder())
 
         store = Store(settings.db_path)
         tracer = Tracer(store)
