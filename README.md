@@ -30,6 +30,30 @@ kestrel> The code word is PERIDOT-42.
 | **Web interface** | Local chat UI with streaming, collapsible tool-call cards, in-page approve/deny for risky actions, session list, trace view, memory editor and search, tool/skill/MCP overview, sub-agent jobs; token-protected | `web/` |
 | **Evaluation** | Declarative eval suites (`contains`, `tool_called`, `max_steps`, `file_contains`, ...), isolated workspace per case, pass-rate / steps / tokens / latency report | `evals.py` |
 
+## Screenshots
+
+The local web interface, running against `gpt-4.1-mini`.
+
+**Chat**: each tool call is a card (here a declined `shell` call, an MCP time tool, and a sub-agent being spawned).
+
+![Chat with tool-call cards](docs/images/chat.png)
+
+**Memory**: the persona and long-term facts are editable plain text; past conversations are searched with embeddings plus keywords.
+
+![Memory page](docs/images/memory.png)
+
+**Tools and skills**: every tool with its risk level (`read`, `write`, `dangerous`) and flags; MCP tools are marked `mcp`.
+
+![Tools page](docs/images/tools.png)
+
+**Sub-agents**: delegated jobs and their results.
+
+![Sub-agents page](docs/images/subagents.png)
+
+**Trace**: every model call, tool call and memory operation with timings and token counts. (A local file path was blacked out in this image.)
+
+![Trace page](docs/images/trace.png)
+
 ## Quick start
 
 ### 0. Prerequisites
